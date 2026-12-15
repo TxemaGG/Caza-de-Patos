@@ -879,8 +879,8 @@ function drawGameOver() {
   }
   drawBoard(p.x + 40 * S, py + 220 * S, p.w - 80 * S, 30 * S, game.lastEntry);
   if (game.timer <= 0) {
-    button(cx - 250 * S, py + p.h - 70 * S, 240 * S, 50 * S, 'OTRA VEZ', { selected: true, color: '#2f8f4e', onClick: startGame });
-    button(cx + 10 * S, py + p.h - 70 * S, 240 * S, 50 * S, 'MENÚ', { onClick: goMenu });
+    button(cx - 250 * S, py + p.h - 70 * S, 240 * S, 50 * S, 'OTRA VEZ (Enter)', { selected: true, color: '#2f8f4e', onClick: startGame });
+    button(cx + 10 * S, py + p.h - 70 * S, 240 * S, 50 * S, 'MENÚ (Esc)', { onClick: goMenu });
   }
 }
 
@@ -968,6 +968,10 @@ window.addEventListener('keydown', e => {
   if (k === 'm') { muted = !muted; updateMusicVolume(); savePrefs(); }
   if (k === 'n') { musicOn = !musicOn; audio(); startMusic(); updateMusicVolume(); savePrefs(); }
   if (k === 'enter' && game.state === 'menu') { audio(); startMusic(); startGame(); }
+  if (game.state === 'gameover' && game.timer <= 0) {
+    if (k === 'enter') { sfxClick(); startGame(); }
+    else if (k === 'escape') { sfxClick(); goMenu(); }
+  }
 });
 document.addEventListener('visibilitychange', () => {
   if (document.hidden && ['intro', 'playing', 'roundEnd'].includes(game.state)) game.paused = true;
