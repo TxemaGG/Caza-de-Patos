@@ -3,6 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="light dark">
 <title>Caza de Patos</title>
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; background: #000; }
@@ -21,8 +22,8 @@
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
 
-let W = 0, H = 0, S = 1, GROUND = 0;
-let clouds = [], trees = [], blades = [];
+let W = 0, H = 0, S = 1, GROUND = 0, HEADER = 36;
+let clouds = [], trees = [], blades = [], stars = [];
 let particles = [], floaters = [], flashes = [], powerups = [];
 let buttons = [];
 let time = 0;
@@ -57,6 +58,28 @@ const POWERUPS = {
   doble: { label: 'PUNTOS x2',    color: '#c07bff', desc: 'Puntos dobles durante 10 s', dur: 10 },
 };
 
+/* ---------------- temas (claro = día, oscuro = noche) ---------------- */
+const THEMES = {
+  claro: {
+    sky: ['#4fa3f7', '#d2f0ff'], skySlow: ['#3b7fd0', '#bde3ff'],
+    orb: '#fff3a8', orbGlow: [255, 245, 180], cloud: 'rgba(255,255,255,0.92)',
+    farHill: '#9ccc85', nearHill: '#70b057',
+    trees: ['#3d7a35', '#2f6b2a', '#4a8a3c', '#356f2e'], trunk: '#5b3d22',
+    ground: ['#4c8a2e', '#2b5419'], blades: ['#4f8f2f', '#3f7a25', '#67a83c', '#5a9a34'],
+    panel: 'rgba(10,20,40,0.72)', bigPanel: 'rgba(10,20,40,0.82)', hud: 'rgba(18,28,14,0.78)',
+    header: 'rgba(10,20,40,0.45)', border: null,
+  },
+  oscuro: {
+    sky: ['#0b1630', '#2a4570'], skySlow: ['#08263f', '#1d5a7e'],
+    orb: '#eef1ff', orbGlow: [190, 210, 255], cloud: 'rgba(140,160,200,0.35)',
+    farHill: '#2c4a3a', nearHill: '#244a30',
+    trees: ['#1e3d2a', '#183424', '#24472f', '#1b3a27'], trunk: '#2e2015',
+    ground: ['#1d3a20', '#0d1f10'], blades: ['#2a5a2e', '#22492a', '#336a36', '#2c5e30'],
+    panel: 'rgba(6,10,22,0.82)', bigPanel: 'rgba(6,10,22,0.9)', hud: 'rgba(8,14,10,0.86)',
+    header: 'rgba(0,0,0,0.55)', border: 'rgba(255,255,255,0.14)',
+  },
+};
+
 /* ---------------- guardado ---------------- */
 function load(key, def) { try { const v = localStorage.getItem(key); return v === null ? def : JSON.parse(v); } catch (e) { return def; } }
 function store(key, val) { try { localStorage.setItem(key, JSON.stringify(val)); } catch (e) {} }
@@ -79,9 +102,18 @@ const game = {
 };
 let muted = load('cazaPatosMute', false);
 let musicOn = load('cazaPatosMusica', true);
+let theme = load('cazaPatosTema', null);
+if (!THEMES[theme]) theme = (window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches) ? 'oscuro' : 'claro';
+let themeAnim = theme === 'oscuro' ? 1 : 0;
+const TH = () => THEMES[theme];
 function savePrefs() {
   store('cazaPatosJugador', game.player); store('cazaPatosDificultad', game.diff);
   store('cazaPatosMute', muted); store('cazaPatosMusica', musicOn);
+  store('cazaPatosTema', theme);
+}
+function toggleTheme() {
+  theme = theme === 'oscuro' ? 'claro' : 'oscuro';
+  savePrefs();
 }
 const D = () => DIFFS[game.diff];
 
@@ -97,6 +129,12 @@ function rrPath(x, y, w, h, r) {
   ctx.closePath();
 }
 function roundRect(x, y, w, h, r, fill) { rrPath(x, y, w, h, r); ctx.fillStyle = fill; ctx.fill(); }
+// panel con el color del tema y, en modo oscuro, un borde sutil que lo separa del cielo nocturno
+function themedRect(x, y, w, h, r, fill) {
+  roundRect(x, y, w, h, r, fill);
+  const b = TH().border;
+  if (b) { ctx.strokeStyle = b; ctx.lineWidth = 1.5; ctx.stroke(); }
+}
 function text(str, x, y, size, color = '#fff', align = 'center') {
   ctx.font = `bold ${size}px "Segoe UI", Tahoma, Arial, sans-serif`;
   ctx.textAlign = align; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
@@ -125,19 +163,20 @@ function resize() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   S = Math.max(0.5, Math.min(W / 1280, H / 720));
   GROUND = H * 0.72;
+  HEADER = 36 * S;
   buildScenery();
 }
 function buildScenery() {
   clouds = [];
   for (let i = 0; i < 6; i++) clouds.push({ x: rand(0, W), y: rand(H * 0.05, H * 0.35), s: rand(0.6, 1.3) * S, v: rand(8, 22) });
   trees = [];
-  const greens = ['#3d7a35', '#2f6b2a', '#4a8a3c', '#356f2e'];
   const nT = Math.max(4, Math.floor(W / 120));
-  for (let i = 0; i < nT; i++) trees.push({ x: rand(0, W), h: rand(60, 120) * S, r: rand(26, 44) * S, c: greens[i % 4] });
+  for (let i = 0; i < nT; i++) trees.push({ x: rand(0, W), h: rand(60, 120) * S, r: rand(26, 44) * S, ci: i % 4 });
   blades = [];
-  const bc = ['#4f8f2f', '#3f7a25', '#67a83c', '#5a9a34'];
   const nB = Math.floor(W / 5);
-  for (let i = 0; i < nB; i++) blades.push({ x: rand(-10, W + 10), h: rand(30, 85) * S, w: rand(4, 9) * S, c: bc[i % 4], p: rand(0, 6.28) });
+  for (let i = 0; i < nB; i++) blades.push({ x: rand(-10, W + 10), h: rand(30, 85) * S, w: rand(4, 9) * S, ci: i % 4, p: rand(0, 6.28) });
+  stars = [];
+  for (let i = 0; i < 80; i++) stars.push({ x: rand(0, W), y: rand(0, GROUND * 0.6), r: rand(0.6, 1.8) * S, p: rand(0, 6.28) });
 }
 function hillY(x, base, amp, freq, ph) {
   const u = x / S;
@@ -149,7 +188,7 @@ function drawHill(base, amp, freq, ph, color) {
   ctx.lineTo(W, H); ctx.closePath(); ctx.fill();
 }
 function drawCloud(c) {
-  ctx.fillStyle = 'rgba(255,255,255,0.92)';
+  ctx.fillStyle = TH().cloud;
   const s = c.s; ctx.beginPath();
   for (const [dx, dy, r] of [[0, 0, 30], [30, -15, 36], [65, 0, 28], [32, 8, 30]]) {
     ctx.moveTo(c.x + dx * s + r * s, c.y + dy * s); ctx.arc(c.x + dx * s, c.y + dy * s, r * s, 0, Math.PI * 2);
@@ -157,35 +196,50 @@ function drawCloud(c) {
   ctx.fill();
 }
 function drawBackground() {
+  const T = TH(), dark = theme === 'oscuro';
+  const sky = game.effects.lento > 0 ? T.skySlow : T.sky;
   const g = ctx.createLinearGradient(0, 0, 0, GROUND);
-  if (game.effects.lento > 0) { g.addColorStop(0, '#3b7fd0'); g.addColorStop(1, '#bde3ff'); }
-  else { g.addColorStop(0, '#4fa3f7'); g.addColorStop(1, '#d2f0ff'); }
+  g.addColorStop(0, sky[0]); g.addColorStop(1, sky[1]);
   ctx.fillStyle = g; ctx.fillRect(0, 0, W, GROUND + 5);
-  const sx = W * 0.84, sy = H * 0.16, sr = 48 * S;
+  if (dark) {
+    ctx.fillStyle = '#ffffff';
+    for (const st of stars) {
+      ctx.globalAlpha = 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(time * 2 + st.p));
+      circle(st.x, st.y, st.r);
+    }
+    ctx.globalAlpha = 1;
+  }
+  const sx = W * 0.84, sy = H * 0.16, sr = (dark ? 38 : 48) * S;
+  const [gr, gg, gb] = T.orbGlow;
   const sg = ctx.createRadialGradient(sx, sy, sr * 0.3, sx, sy, sr * 2.6);
-  sg.addColorStop(0, 'rgba(255,245,180,0.9)'); sg.addColorStop(1, 'rgba(255,245,180,0)');
+  sg.addColorStop(0, `rgba(${gr},${gg},${gb},${dark ? 0.45 : 0.9})`); sg.addColorStop(1, `rgba(${gr},${gg},${gb},0)`);
   ctx.fillStyle = sg; circle(sx, sy, sr * 2.6);
-  ctx.fillStyle = '#fff3a8'; circle(sx, sy, sr);
+  ctx.fillStyle = T.orb; circle(sx, sy, sr);
+  if (dark) { // cráteres de la luna
+    ctx.fillStyle = 'rgba(160,170,200,0.35)';
+    circle(sx - sr * 0.3, sy - sr * 0.2, sr * 0.2); circle(sx + sr * 0.25, sy + sr * 0.3, sr * 0.14); circle(sx + sr * 0.35, sy - sr * 0.35, sr * 0.09);
+  }
   clouds.forEach(drawCloud);
   const farBase = GROUND - H * 0.13;
-  drawHill(farBase, H * 0.04, 0.004, 1.3, '#9ccc85');
+  drawHill(farBase, H * 0.04, 0.004, 1.3, T.farHill);
   for (const t of trees) {
     const by = hillY(t.x, farBase, H * 0.04, 0.004, 1.3) + 12 * S;
-    ctx.fillStyle = '#5b3d22'; ctx.fillRect(t.x - 5 * S, by - t.h * 0.5, 10 * S, t.h * 0.5);
-    ctx.fillStyle = t.c;
+    ctx.fillStyle = T.trunk; ctx.fillRect(t.x - 5 * S, by - t.h * 0.5, 10 * S, t.h * 0.5);
+    ctx.fillStyle = T.trees[t.ci];
     circle(t.x, by - t.h * 0.6, t.r);
     circle(t.x - t.r * 0.6, by - t.h * 0.45, t.r * 0.75);
     circle(t.x + t.r * 0.6, by - t.h * 0.45, t.r * 0.75);
   }
-  drawHill(GROUND - H * 0.05, H * 0.03, 0.007, 0.4, '#70b057');
+  drawHill(GROUND - H * 0.05, H * 0.03, 0.007, 0.4, T.nearHill);
 }
 function drawForeground() {
+  const T = TH();
   const g = ctx.createLinearGradient(0, GROUND, 0, H);
-  g.addColorStop(0, '#4c8a2e'); g.addColorStop(1, '#2b5419');
+  g.addColorStop(0, T.ground[0]); g.addColorStop(1, T.ground[1]);
   ctx.fillStyle = g; ctx.fillRect(0, GROUND, W, H - GROUND);
   for (const b of blades) {
     const sway = Math.sin(time * 1.5 + b.p) * 4 * S;
-    ctx.fillStyle = b.c; ctx.beginPath();
+    ctx.fillStyle = T.blades[b.ci]; ctx.beginPath();
     ctx.moveTo(b.x - b.w, GROUND + 14 * S);
     ctx.quadraticCurveTo(b.x, GROUND - b.h * 0.5, b.x + sway, GROUND - b.h);
     ctx.quadraticCurveTo(b.x + b.w * 0.3, GROUND - b.h * 0.5, b.x + b.w, GROUND + 14 * S);
@@ -392,6 +446,9 @@ function drawDuck(d) {
   ctx.scale(d.dir, 1);
   const flapA = hit ? 1.1 : Math.sin(d.flap) * 0.85;
 
+  // de noche, halo de luz de luna para que los patos oscuros destaquen del cielo
+  if (theme === 'oscuro') { ctx.shadowColor = 'rgba(220,230,255,0.55)'; ctx.shadowBlur = 10 * S; }
+
   ctx.save(); ctx.translate(-s * 0.05, -s * 0.2); ctx.rotate(flapA * 0.8 + 0.15);
   ctx.fillStyle = t.wing2; ell(-s * 0.45, 0, s * 0.55, s * 0.2);
   ctx.restore();
@@ -400,6 +457,10 @@ function drawDuck(d) {
   ctx.beginPath(); ctx.moveTo(-s * 0.7, -s * 0.1); ctx.lineTo(-s * 1.15, -s * 0.35); ctx.lineTo(-s * 1.05, s * 0.1); ctx.closePath(); ctx.fill();
 
   ctx.fillStyle = t.body; ell(0, 0, s * 0.85, s * 0.48);
+  if (theme === 'oscuro') { // halo también alrededor de la cabeza
+    ctx.fillStyle = t.head; circle(s * 0.78, -s * 0.48, s * 0.3);
+    ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0;
+  }
   ctx.fillStyle = t.belly; ell(s * 0.1, s * 0.2, s * 0.6, s * 0.24);
 
   ctx.fillStyle = t.head; ell(s * 0.6, -s * 0.25, s * 0.2, s * 0.3, 0.5);
@@ -708,7 +769,7 @@ function drawShell(x, y, full) {
 }
 function drawHUD() {
   const h = 66 * S, pad = 16 * S, y = H - h - 14 * S, cy = y + h / 2;
-  roundRect(pad, y, W - pad * 2, h, 14 * S, 'rgba(18,28,14,0.78)');
+  themedRect(pad, y, W - pad * 2, h, 14 * S, TH().hud);
 
   text(`${game.player} · ${D().label}`, pad + 22 * S, cy - 17 * S, 13 * S, '#cfe8c0', 'left');
   text('RONDA ' + game.round, pad + 22 * S, cy + 9 * S, 24 * S, '#ffe27a', 'left');
@@ -742,7 +803,7 @@ function drawHUD() {
     const left = game.effects[k];
     if (left <= 0) continue;
     const P = POWERUPS[k];
-    const bw = 210 * S, bh = 40 * S, bx = W - bw - 16 * S, by = 16 * S + i * (bh + 8 * S);
+    const bw = 210 * S, bh = 40 * S, bx = W - bw - 16 * S, by = HEADER + 8 * S + i * (bh + 8 * S);
     roundRect(bx, by, bw, bh, 10 * S, 'rgba(10,20,40,0.7)');
     drawBubble(k, bx + 22 * S, by + bh / 2, 14 * S);
     text(P.label, bx + 44 * S, by + 14 * S, 13 * S, '#fff', 'left');
@@ -758,7 +819,7 @@ function panel(lines) {
   for (const l of lines) total += l.size + gap;
   const w = Math.min(W - 40 * S, 820 * S);
   const x = (W - w) / 2, y = (GROUND - total) / 2 + 10 * S;
-  roundRect(x, y, w, total, 20 * S, 'rgba(10,20,40,0.72)');
+  themedRect(x, y, w, total, 20 * S, TH().panel);
   let cy = y + gap * 1.5;
   for (const l of lines) {
     cy += l.size / 2;
@@ -767,9 +828,9 @@ function panel(lines) {
   }
 }
 function bigPanel(w, h) {
-  w = Math.min(W - 20, w); h = Math.min(H - 20, h);
-  const x = (W - w) / 2, y = (H - h) / 2;
-  roundRect(x, y, w, h, 22 * S, 'rgba(10,20,40,0.82)');
+  w = Math.min(W - 20, w); h = Math.min(H - HEADER - 16 * S, h);
+  const x = (W - w) / 2, y = Math.max(HEADER + 6 * S, (H - h) / 2);
+  themedRect(x, y, w, h, 22 * S, TH().bigPanel);
   return { x, y, w, h };
 }
 
@@ -828,7 +889,7 @@ function drawMenu() {
   text('MEJORES PUNTUACIONES', rx, py + 148 * S, 18 * S, '#cfe8c0');
   drawBoard(rx - 245 * S, py + 168 * S, 490 * S, 34 * S, -1);
 
-  text(`P pausa  ·  M sonido (${muted ? 'NO' : 'SÍ'})  ·  N música (${musicOn ? 'SÍ' : 'NO'})  ·  Enter jugar`, cx, py + p.h - 28 * S, 15 * S, 'rgba(255,255,255,0.75)');
+  text(`P pausa  ·  M sonido (${muted ? 'NO' : 'SÍ'})  ·  N música (${musicOn ? 'SÍ' : 'NO'})  ·  T tema  ·  Enter jugar`, cx, py + p.h - 28 * S, 15 * S, 'rgba(255,255,255,0.75)');
 }
 
 function drawHelp() {
@@ -910,8 +971,43 @@ function drawOverlays() {
     panel(lines);
   } else if (s === 'gameover') drawGameOver();
   if (game.paused) drawPause();
-  if (s !== 'menu' && s !== 'help')
-    text(`P pausa  ·  M sonido ${muted ? 'NO' : 'SÍ'}  ·  N música ${musicOn ? 'SÍ' : 'NO'}`, 14 * S, 20 * S, 14 * S, 'rgba(255,255,255,0.85)', 'left');
+}
+
+/* ---------------- barra superior con interruptor de tema ---------------- */
+function drawHeader() {
+  const h = HEADER, cy = h / 2;
+  ctx.fillStyle = TH().header; ctx.fillRect(0, 0, W, h);
+  ctx.fillStyle = 'rgba(255,255,255,0.15)'; ctx.fillRect(0, h - 1, W, 1);
+
+  text('CAZA DE PATOS', 14 * S, cy, 16 * S, '#ffe27a', 'left');
+  if (game.state !== 'menu' && game.state !== 'help')
+    text(`P pausa  ·  M sonido ${muted ? 'NO' : 'SÍ'}  ·  N música ${musicOn ? 'SÍ' : 'NO'}  ·  T tema`, 175 * S, cy, 13 * S, 'rgba(255,255,255,0.85)', 'left');
+
+  // interruptor tipo píldora: sol a la izquierda (claro), luna a la derecha (oscuro)
+  const sw = 64 * S, sh = 26 * S, sx = W - sw - 14 * S, sy = cy - sh / 2, k = themeAnim;
+  const hover = mouse.x >= sx - 100 * S && mouse.x <= sx + sw && mouse.y >= sy && mouse.y <= sy + sh;
+  text(theme === 'oscuro' ? 'OSCURO' : 'CLARO', sx - 10 * S, cy, 13 * S, hover ? '#ffffff' : '#d6ecff', 'right');
+  rrPath(sx, sy, sw, sh, sh / 2);
+  ctx.fillStyle = `rgb(${Math.round(79 - 67 * k)},${Math.round(163 - 139 * k)},${Math.round(247 - 185 * k)})`;
+  ctx.fill();
+  ctx.strokeStyle = hover ? '#ffffff' : 'rgba(255,255,255,0.6)'; ctx.lineWidth = 2; ctx.stroke();
+  const r = sh / 2 - 3 * S, kx = sx + sh / 2 + (sw - sh) * k, ky = cy;
+  if (k < 0.5) { // sol
+    ctx.strokeStyle = '#ffd34d'; ctx.lineWidth = 1.5 * S;
+    ctx.beginPath();
+    for (let i = 0; i < 8; i++) {
+      const a = i * Math.PI / 4;
+      ctx.moveTo(kx + Math.cos(a) * r * 0.75, ky + Math.sin(a) * r * 0.75);
+      ctx.lineTo(kx + Math.cos(a) * r, ky + Math.sin(a) * r);
+    }
+    ctx.stroke();
+    ctx.fillStyle = '#fff3a8'; circle(kx, ky, r * 0.55);
+  } else { // luna creciente
+    ctx.fillStyle = '#eef1ff'; circle(kx, ky, r * 0.85);
+    ctx.fillStyle = `rgb(${Math.round(79 - 67 * k)},${Math.round(163 - 139 * k)},${Math.round(247 - 185 * k)})`;
+    circle(kx + r * 0.4, ky - r * 0.3, r * 0.7);
+  }
+  buttons.push({ x: sx - 100 * S, y: sy, w: sw + 100 * S, h: sh, onClick: toggleTheme });
 }
 
 function drawCrosshair() {
@@ -944,6 +1040,7 @@ function draw() {
   drawFlashes();
   if (['intro', 'playing', 'roundEnd'].includes(game.state)) drawHUD();
   drawOverlays();
+  drawHeader();
   drawCrosshair();
 }
 
@@ -967,6 +1064,7 @@ window.addEventListener('keydown', e => {
   if ((k === 'p' || k === 'escape') && ['intro', 'playing', 'roundEnd'].includes(game.state)) game.paused = !game.paused;
   if (k === 'm') { muted = !muted; updateMusicVolume(); savePrefs(); }
   if (k === 'n') { musicOn = !musicOn; audio(); startMusic(); updateMusicVolume(); savePrefs(); }
+  if (k === 't') { sfxClick(); toggleTheme(); }
   if (k === 'enter' && game.state === 'menu') { audio(); startMusic(); startGame(); }
   if (game.state === 'gameover' && game.timer <= 0) {
     if (k === 'enter') { sfxClick(); startGame(); }
@@ -983,6 +1081,8 @@ let last = performance.now();
 function loop(now) {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
+  const target = theme === 'oscuro' ? 1 : 0;
+  themeAnim += Math.sign(target - themeAnim) * Math.min(Math.abs(target - themeAnim), dt * 6);
   if (!game.paused) update(dt);
   draw();
   requestAnimationFrame(loop);
